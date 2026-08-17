@@ -7,14 +7,13 @@ async def main():
     load_dotenv()
 
     agent = Agent(
-        'google:gemini-3.5-flash',
-        system_prompt="You are a helpful assistant. You always answer with a single consise sentence."
+        'google:gemini-3.5-flash-lite',
+        system_prompt="You are a helpful assistant. You always answer in a long paragraph."
     )
 
-    start = time.time()
-    response = await agent.run("What is Python?")
-    print(response.output)
-    print(f"time: {time.time()-start}")
+    async with agent.run_stream('What is Python?') as run:
+        async for chunk in run.stream_text(delta=True) :
+            print(chunk, end='', flush=True)
 
 
 if __name__ == "__main__":
