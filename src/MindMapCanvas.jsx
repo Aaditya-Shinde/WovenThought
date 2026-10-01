@@ -9,8 +9,41 @@ import {
   Position,
   getSmoothStepPath,
   useHandleConnections,
+  BackgroundVariant,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+
+// Origin (source) extends 14px so line tucks cleanly beneath node frame
+const getSourceAdjustedPoint = (x, y, position) => {
+  switch (position) {
+    case Position.Top:
+      return { x, y: y - 14 };
+    case Position.Bottom:
+      return { x, y: y + 14 };
+    case Position.Left:
+      return { x: x - 14, y };
+    case Position.Right:
+      return { x: x + 14, y };
+    default:
+      return { x, y };
+  }
+};
+
+// Destination (target) extends 10px so arrow tip sits flush on outer border wall
+const getTargetAdjustedPoint = (x, y, position) => {
+  switch (position) {
+    case Position.Top:
+      return { x, y: y - 10 };
+    case Position.Bottom:
+      return { x, y: y + 10 };
+    case Position.Left:
+      return { x: x - 10, y };
+    case Position.Right:
+      return { x: x + 10, y };
+    default:
+      return { x, y };
+  }
+};
 
 // 1. Custom Dotted 90-Degree Elbow Preview Line
 const ConnectionLine = ({
@@ -21,27 +54,18 @@ const ConnectionLine = ({
   fromPosition,
   toPosition,
 }) => {
-  // Offset origin by 12px to meet the outer border wall
-  const sY =
-    fromPosition === Position.Bottom
-      ? fromY + 12
-      : fromPosition === Position.Top
-      ? fromY - 12
-      : fromY;
-  const tY =
-    toPosition === Position.Top
-      ? toY - 10
-      : toPosition === Position.Bottom
-      ? toY + 10
-      : toY;
+  const source = getSourceAdjustedPoint(fromX, fromY, fromPosition);
+  const target = toPosition
+    ? getTargetAdjustedPoint(toX, toY, toPosition)
+    : { x: toX, y: toY };
 
   const [edgePath] = getSmoothStepPath({
-    sourceX: fromX,
-    sourceY: sY,
+    sourceX: source.x,
+    sourceY: source.y,
     sourcePosition: fromPosition,
-    targetX: toX,
-    targetY: tY,
-    targetPosition: toPosition,
+    targetX: target.x,
+    targetY: target.y,
+    targetPosition: toPosition || Position.Top,
     borderRadius: 16,
   });
 
@@ -58,7 +82,7 @@ const ConnectionLine = ({
   );
 };
 
-// 2. Custom Edge: Origin side offset by 12px to touch border wall flush
+// 2. Custom Edge Component
 const CustomElbowEdge = ({
   id,
   sourceX,
@@ -70,27 +94,15 @@ const CustomElbowEdge = ({
   style = {},
   selected,
 }) => {
-  // sY extended to 12px offset so origin line meets the outer border boundary
-  const sY =
-    sourcePosition === Position.Bottom
-      ? sourceY + 12
-      : sourcePosition === Position.Top
-      ? sourceY - 12
-      : sourceY;
-  // tY kept at 10px offset where the arrow marker tip attaches flush
-  const tY =
-    targetPosition === Position.Top
-      ? targetY - 10
-      : targetPosition === Position.Bottom
-      ? targetY + 10
-      : targetY;
+  const source = getSourceAdjustedPoint(sourceX, sourceY, sourcePosition);
+  const target = getTargetAdjustedPoint(targetX, targetY, targetPosition);
 
   const [edgePath] = getSmoothStepPath({
-    sourceX,
-    sourceY: sY,
+    sourceX: source.x,
+    sourceY: source.y,
     sourcePosition,
-    targetX,
-    targetY: tY,
+    targetX: target.x,
+    targetY: target.y,
     targetPosition,
     borderRadius: 16,
   });
@@ -99,7 +111,6 @@ const CustomElbowEdge = ({
 
   return (
     <g style={{ cursor: 'pointer' }}>
-      {/* Invisible hit box for clicking connector */}
       <path
         d={edgePath}
         fill="none"
@@ -107,7 +118,6 @@ const CustomElbowEdge = ({
         strokeWidth={16}
         style={{ cursor: 'pointer' }}
       />
-      {/* Main connector line */}
       <path
         id={id}
         className="react-flow__edge-path"
@@ -124,13 +134,33 @@ const CustomElbowEdge = ({
   );
 };
 
-// 3. Custom Node with contextual handle & frame cursors
-const CleanBoxNode = () => {
+// 3. Custom Node Component
+const CleanBoxNode = ({ id, data, selected }) => {
   const targetConnections = useHandleConnections({ type: 'target' });
   const sourceConnections = useHandleConnections({ type: 'source' });
 
   const isTargetConnected = targetConnections.length > 0;
   const isSourceConnected = sourceConnections.length > 0;
+
+  const [text, setText] = useState(data?.text || '');
+  const isLocked = data?.isLocked ?? false;
+
+  const handleInputChange = (e) => {
+    const val = e.target.value;
+    setText(val);
+    if (data?.onTextChange) {
+      data.onTextChange(id, val);
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (data?.onCommit) {
+        data.onCommit(id, text);
+      }
+    }
+  };
 
   return (
     <div
@@ -141,6 +171,8 @@ const CleanBoxNode = () => {
         position: 'relative',
         boxSizing: 'border-box',
         cursor: 'pointer',
+        border: selected ? '2px solid #9ca3af' : '2px solid transparent',
+        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
       }}
     >
       <div
@@ -148,14 +180,59 @@ const CleanBoxNode = () => {
           width: '160px',
           height: '70px',
           backgroundColor: '#1f2937',
-          borderRadius: '4px',
-          cursor: 'pointer',
+          borderRadius: '6px',
+          padding: '8px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          boxSizing: 'border-box',
+          border: '1px solid #374151',
         }}
-      />
+      >
+        {isLocked ? (
+          <div
+            style={{
+              color: '#f3f4f6',
+              fontSize: '13px',
+              fontWeight: '500',
+              textAlign: 'center',
+              wordBreak: 'break-word',
+              width: '100%',
+              userSelect: 'none',
+              lineHeight: '1.3',
+            }}
+          >
+            {text || <span style={{ color: '#6b7280', fontStyle: 'italic' }}>Untitled</span>}
+          </div>
+        ) : (
+          <input
+            type="text"
+            value={text}
+            placeholder="Type here"
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            autoFocus
+            className="nodrag nopan"
+            style={{
+              width: '100%',
+              backgroundColor: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: '#22c55e',
+              fontSize: '13px',
+              fontWeight: '500',
+              textAlign: 'center',
+              caretColor: '#22c55e',
+            }}
+          />
+        )}
+      </div>
 
+      {/* Target (Incoming) Handle - Allowed ONLY when UNLOCKED */}
       <Handle
         type="target"
         position={Position.Top}
+        isConnectable={!isLocked}
         style={{
           top: '10px',
           left: '50%',
@@ -163,18 +240,24 @@ const CleanBoxNode = () => {
           width: '14px',
           height: '14px',
           borderRadius: '50%',
-          border: '2px solid #22c55e',
-          backgroundColor: isTargetConnected ? '#22c55e' : '#374151',
+          border: isLocked ? '2px solid #6b7280' : '2px solid #22c55e',
+          backgroundColor: isLocked
+            ? '#6b7280'
+            : isTargetConnected
+            ? '#22c55e'
+            : '#374151',
           boxSizing: 'border-box',
-          cursor: 'crosshair',
+          cursor: isLocked ? 'not-allowed' : 'crosshair',
           minWidth: 0,
           minHeight: 0,
         }}
       />
 
+      {/* Source (Outgoing) Handle - Allowed ONLY when LOCKED */}
       <Handle
         type="source"
         position={Position.Bottom}
+        isConnectable={isLocked}
         style={{
           bottom: '10px',
           left: '50%',
@@ -182,10 +265,14 @@ const CleanBoxNode = () => {
           width: '14px',
           height: '14px',
           borderRadius: '50%',
-          border: '2px solid #22c55e',
-          backgroundColor: isSourceConnected ? '#22c55e' : '#374151',
+          border: !isLocked ? '2px solid #6b7280' : '2px solid #22c55e',
+          backgroundColor: !isLocked
+            ? '#6b7280'
+            : isSourceConnected
+            ? '#22c55e'
+            : '#374151',
           boxSizing: 'border-box',
-          cursor: 'crosshair',
+          cursor: !isLocked ? 'not-allowed' : 'crosshair',
           minWidth: 0,
           minHeight: 0,
         }}
@@ -204,6 +291,38 @@ export default function SimpleCanvas() {
 
   const GRID_SIZE = 24;
 
+  const handleTextChange = useCallback((nodeId, val) => {
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (n.id === nodeId) {
+          return {
+            ...n,
+            data: { ...n.data, text: val },
+          };
+        }
+        return n;
+      })
+    );
+  }, [setNodes]);
+
+  const commitNodeText = useCallback((nodeId, textValue) => {
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (n.id === nodeId) {
+          return {
+            ...n,
+            data: { ...n.data, text: textValue, isLocked: true },
+          };
+        }
+        return n;
+      })
+    );
+  }, [setNodes]);
+
+  const deselectAllNodes = useCallback(() => {
+    setNodes((nds) => nds.map((n) => ({ ...n, selected: false })));
+  }, [setNodes]);
+
   const onConnect = useCallback(
     (params) => {
       const newEdge = {
@@ -216,26 +335,33 @@ export default function SimpleCanvas() {
     [setEdges]
   );
 
-  const onEdgeClick = useCallback((_, clickedEdge) => {
-    setEdges((eds) =>
-      eds.map((e) => ({
-        ...e,
-        selected: e.id === clickedEdge.id ? !e.selected : false,
-      }))
-    );
-  }, [setEdges]);
+  const onConnectStart = useCallback(() => {
+    deselectAllNodes();
+    setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
+  }, [deselectAllNodes, setEdges]);
+
+  const onEdgeClick = useCallback(
+    (_, clickedEdge) => {
+      deselectAllNodes();
+      setEdges((eds) =>
+        eds.map((e) => ({
+          ...e,
+          selected: e.id === clickedEdge.id ? !e.selected : false,
+        }))
+      );
+    },
+    [deselectAllNodes, setEdges]
+  );
 
   const onPaneClick = useCallback(() => {
+    deselectAllNodes();
     setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
-  }, [setEdges]);
-
-  const onNodeClick = useCallback(() => {
-    setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
-  }, [setEdges]);
+  }, [deselectAllNodes, setEdges]);
 
   const onSelectionStart = useCallback(() => {
+    deselectAllNodes();
     setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
-  }, [setEdges]);
+  }, [deselectAllNodes, setEdges]);
 
   const onNodeDragStop = useCallback(
     (_, draggedNode, draggedNodes) => {
@@ -271,12 +397,171 @@ export default function SimpleCanvas() {
       id: `box-${boxCount}`,
       type: 'cleanBox',
       position: { x: xPos, y: yPos },
-      data: {},
+      data: {
+        text: '',
+        isLocked: false,
+        onCommit: commitNodeText,
+        onTextChange: handleTextChange,
+      },
     };
 
     setNodes((nds) => nds.concat(newBox));
     setBoxCount((prev) => prev + 1);
   };
+
+  const handlePrune = useCallback(() => {
+    setNodes((nds) =>
+      nds.filter((n) => {
+        const isLocked = n.data?.isLocked;
+        const text = n.data?.text;
+        const hasText = text && text.trim().length > 0;
+        return isLocked || hasText;
+      })
+    );
+  }, [setNodes]);
+
+  const handleCleanupRouting = useCallback(() => {
+    const selectedNodes = nodes.filter((n) => n.selected);
+    const targetNodes = selectedNodes.length > 1 ? selectedNodes : nodes;
+
+    if (targetNodes.length <= 1) return;
+
+    const targetNodeIds = new Set(targetNodes.map((n) => n.id));
+
+    // Build internal connections within targetNodes scope
+    const parentMap = new Map();
+    const inDegreeMap = new Map();
+
+    targetNodes.forEach((n) => {
+      parentMap.set(n.id, []);
+      inDegreeMap.set(n.id, 0);
+    });
+
+    edges.forEach((edge) => {
+      if (targetNodeIds.has(edge.source) && targetNodeIds.has(edge.target)) {
+        parentMap.get(edge.target).push(edge.source);
+        inDegreeMap.set(edge.target, (inDegreeMap.get(edge.target) || 0) + 1);
+      }
+    });
+
+    // Root nodes: in-degree === 0 counting internal incoming edges only
+    let rootNodes = targetNodes.filter((n) => inDegreeMap.get(n.id) === 0);
+
+    if (rootNodes.length === 0) {
+      rootNodes = [...targetNodes];
+    }
+
+    // Sort roots left-to-right (by x, then y)
+    rootNodes.sort((a, b) => {
+      if (a.position.x !== b.position.x) return a.position.x - b.position.x;
+      return a.position.y - b.position.y;
+    });
+
+    // The leftmost root stays steady at its current position
+    const anchorNode = rootNodes[0];
+    const anchorOriginalPos = { ...anchorNode.position };
+
+    // Step 1: Assign vertical depth levels based on longest path from roots
+    const levelMap = new Map();
+    targetNodes.forEach((n) => levelMap.set(n.id, 0));
+
+    for (let i = 0; i < targetNodes.length; i++) {
+      let changed = false;
+      targetNodes.forEach((n) => {
+        const parents = parentMap.get(n.id) || [];
+        if (parents.length > 0) {
+          const maxParentLevel = Math.max(
+            ...parents.map((pId) => levelMap.get(pId) ?? 0)
+          );
+          if (levelMap.get(n.id) !== maxParentLevel + 1) {
+            levelMap.set(n.id, maxParentLevel + 1);
+            changed = true;
+          }
+        }
+      });
+      if (!changed) break;
+    }
+
+    // Group nodes by level
+    const maxLevel = Math.max(...Array.from(levelMap.values()));
+    const levels = Array.from({ length: maxLevel + 1 }, () => []);
+    targetNodes.forEach((n) => {
+      const lvl = levelMap.get(n.id) || 0;
+      levels[lvl].push(n);
+    });
+
+    const X_GAP = 240;
+    const Y_GAP = 168;
+    const computedPosMap = new Map();
+
+    // Step 2: Position Level 0 (Roots)
+    levels[0].sort((a, b) => {
+      if (a.id === anchorNode.id) return -1;
+      if (b.id === anchorNode.id) return 1;
+      return a.position.x - b.position.x;
+    });
+
+    let currentL0X = 0;
+    levels[0].forEach((n) => {
+      computedPosMap.set(n.id, { x: currentL0X, y: 0 });
+      currentL0X += X_GAP;
+    });
+
+    // Step 3: Position downstream levels
+    for (let lvl = 1; lvl <= maxLevel; lvl++) {
+      const levelNodes = levels[lvl];
+
+      const nodesWithPrefX = levelNodes.map((n) => {
+        const parents = parentMap.get(n.id) || [];
+        const parentXSum = parents.reduce((sum, pId) => {
+          const pPos = computedPosMap.get(pId);
+          return sum + (pPos ? pPos.x : 0);
+        }, 0);
+        const prefX = parents.length > 0 ? parentXSum / parents.length : 0;
+        return { node: n, prefX };
+      });
+
+      nodesWithPrefX.sort((a, b) => a.prefX - b.prefX);
+
+      let currentX = 0;
+      nodesWithPrefX.forEach(({ node, prefX }, index) => {
+        if (index === 0) {
+          currentX = prefX;
+        } else {
+          currentX = Math.max(prefX, currentX + X_GAP);
+        }
+        computedPosMap.set(node.id, { x: currentX, y: lvl * Y_GAP });
+      });
+    }
+
+    // Step 4: Shift layout relative to the steady anchorNode
+    const anchorComputedPos = computedPosMap.get(anchorNode.id) || { x: 0, y: 0 };
+    const dx = anchorOriginalPos.x - anchorComputedPos.x;
+    const dy = anchorOriginalPos.y - anchorComputedPos.y;
+
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (targetNodeIds.has(n.id) && computedPosMap.has(n.id)) {
+          if (n.id === anchorNode.id) {
+            return { ...n, position: anchorOriginalPos };
+          }
+
+          const pos = computedPosMap.get(n.id);
+          const rawX = pos.x + dx;
+          const rawY = pos.y + dy;
+
+          return {
+            ...n,
+            position: {
+              x: Math.round(rawX / GRID_SIZE) * GRID_SIZE,
+              y: Math.round(rawY / GRID_SIZE) * GRID_SIZE,
+            },
+          };
+        }
+        return n;
+      })
+    );
+  }, [nodes, edges, setNodes, GRID_SIZE]);
 
   return (
     <div
@@ -318,7 +603,16 @@ export default function SimpleCanvas() {
         </defs>
       </svg>
 
-      <div style={{ position: 'absolute', top: 20, left: 20, zIndex: 10 }}>
+      <div
+        style={{
+          position: 'absolute',
+          top: 20,
+          left: 20,
+          zIndex: 10,
+          display: 'flex',
+          gap: '12px',
+        }}
+      >
         <button
           onClick={handleAddBox}
           style={{
@@ -334,6 +628,38 @@ export default function SimpleCanvas() {
         >
           + Add Box
         </button>
+
+        <button
+          onClick={handlePrune}
+          style={{
+            backgroundColor: '#ef4444',
+            color: '#ffffff',
+            padding: '10px 18px',
+            border: 'none',
+            borderRadius: '6px',
+            fontWeight: '600',
+            cursor: 'pointer',
+            fontSize: '14px',
+          }}
+        >
+          Prune
+        </button>
+
+        <button
+          onClick={handleCleanupRouting}
+          style={{
+            backgroundColor: '#374151',
+            color: '#ffffff',
+            padding: '10px 18px',
+            border: '1px solid #4b5563',
+            borderRadius: '6px',
+            fontWeight: '600',
+            cursor: 'pointer',
+            fontSize: '14px',
+          }}
+        >
+          Cleanup Routing
+        </button>
       </div>
 
       <ReactFlow
@@ -345,9 +671,9 @@ export default function SimpleCanvas() {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onConnectStart={onConnectStart}
         onEdgeClick={onEdgeClick}
         onPaneClick={onPaneClick}
-        onNodeClick={onNodeClick}
         onSelectionStart={onSelectionStart}
         onNodeDragStop={onNodeDragStop}
         edgesSelectable={false}
@@ -358,7 +684,12 @@ export default function SimpleCanvas() {
         panOnDrag={[2]}
         panOnScroll={true}
       >
-        <Background variant="lines" color="#1e293b" gap={24} size={1} />
+        <Background
+          variant={BackgroundVariant.Dots}
+          color="#374151"
+          gap={24}
+          size={2}
+        />
       </ReactFlow>
     </div>
   );
