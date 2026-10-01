@@ -8,8 +8,9 @@ import {
   Handle,
   Position,
   getSmoothStepPath,
-  BackgroundVariant,
   useNodeConnections,
+  useReactFlow,
+  ReactFlowProvider,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 
@@ -111,7 +112,6 @@ const CustomElbowEdge = ({
 
   return (
     <g className="react-flow__edge-path" style={{ cursor: 'pointer' }}>
-      {/* Invisible wide hit area for easy selection */}
       <path
         d={edgePath}
         fill="none"
@@ -119,7 +119,6 @@ const CustomElbowEdge = ({
         strokeWidth={24}
         style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
       />
-      {/* Visible line */}
       <path
         id={id}
         className="react-flow__edge-path"
@@ -137,7 +136,7 @@ const CustomElbowEdge = ({
   );
 };
 
-// 1. CSS Pulse Skeleton Loader Component
+// 3. Skeleton Loader Component
 const SkeletonLoader = () => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', padding: '4px 0' }}>
     <style>{`
@@ -157,7 +156,8 @@ const SkeletonLoader = () => (
   </div>
 );
 
-// 2. Updated 2-Compartment Node
+// 4. Custom CleanBox Node Component
+
 const CleanBoxNode = ({ id, data, selected }) => {
   const targetConnections = useNodeConnections({ handleType: 'target' });
   const sourceConnections = useNodeConnections({ handleType: 'source' });
@@ -170,20 +170,34 @@ const CleanBoxNode = ({ id, data, selected }) => {
   const isLoading = data?.isLoading ?? false;
   const aiResponse = data?.aiResponse || '';
 
-  // Independent collapse states for prompt and response
   const [isPromptCollapsed, setIsPromptCollapsed] = useState(false);
   const [isResponseCollapsed, setIsResponseCollapsed] = useState(false);
+
+  const textareaRef = React.useRef(null);
+
+  // Determine if text exceeds ~2 lines (~65 characters or explicit line break)
+  const isPromptLong = isLocked && text && (text.length > 65 || text.includes('\n'));
+  const isResponseLong = !isLoading && aiResponse && (aiResponse.length > 65 || aiResponse.includes('\n'));
 
   const handleInputChange = (e) => {
     const val = e.target.value;
     setText(val);
     if (data?.onTextChange) data.onTextChange(id, val);
+
+    e.target.style.height = 'auto';
+    e.target.style.height = `${e.target.scrollHeight}px`;
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (data?.onCommit) data.onCommit(id, text);
+    }
+  };
+
+  const handlePromptContainerClick = () => {
+    if (!isLocked && textareaRef.current) {
+      textareaRef.current.focus();
     }
   };
 
@@ -200,28 +214,31 @@ const CleanBoxNode = ({ id, data, selected }) => {
         boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
         display: 'flex',
         flexDirection: 'column',
-        gap: '12px',
+        gap: '16px',
         transition: 'all 0.2s ease-in-out',
       }}
     >
-      {/* Top Compartment: Prompt Text */}
+      {/* Top Compartment: Prompt Section */}
       <div
+        onClick={handlePromptContainerClick}
         style={{
           position: 'relative',
-          width: '220px',
-          minHeight: '48px',
+          width: '280px',
+          minHeight: '56px',
           backgroundColor: '#1f2937',
           borderRadius: '8px',
-          padding: '10px 14px',
+          // Dynamic padding: 36px top space only when collapse button is present
+          padding: isPromptLong ? '36px 16px 14px 16px' : '14px 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           boxSizing: 'border-box',
           border: '1px solid #374151',
+          cursor: isLocked ? 'default' : 'text',
         }}
       >
-        {/* Collapse button for Prompt */}
-        {isLocked && text && (
+        {/* Collapse button renders ONLY if text is long */}
+        {isPromptLong && (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -230,19 +247,20 @@ const CleanBoxNode = ({ id, data, selected }) => {
             className="nodrag nopan"
             style={{
               position: 'absolute',
-              top: '4px',
-              left: '4px',
-              background: 'none',
+              top: '8px',
+              left: '8px',
+              background: '#374151',
               border: 'none',
+              borderRadius: '4px',
               color: '#9ca3af',
-              fontSize: '10px',
+              fontSize: '11px',
               cursor: 'pointer',
-              padding: '2px 4px',
+              padding: '2px 6px',
               zIndex: 10,
             }}
             title={isPromptCollapsed ? 'Expand Prompt' : 'Collapse Prompt'}
           >
-            {isPromptCollapsed ? '▶' : '▼'}
+            {isPromptCollapsed ? '▶ Expand' : '▼ Collapse'}
           </button>
         )}
 
@@ -254,26 +272,27 @@ const CleanBoxNode = ({ id, data, selected }) => {
               fontWeight: '500',
               textAlign: 'center',
               wordBreak: 'break-word',
+              whiteSpace: isPromptLong && isPromptCollapsed ? 'nowrap' : 'pre-wrap',
               width: '100%',
               userSelect: 'none',
-              lineHeight: '1.3',
-              whiteSpace: isPromptCollapsed ? 'nowrap' : 'normal',
+              lineHeight: '1.4',
               overflow: 'hidden',
-              textOverflow: isPromptCollapsed ? 'ellipsis' : 'clip',
-              maxHeight: isPromptCollapsed ? '20px' : 'none',
+              textOverflow: isPromptLong && isPromptCollapsed ? 'ellipsis' : 'clip',
+              maxHeight: isPromptLong && isPromptCollapsed ? '20px' : 'none',
             }}
           >
             {text || <span style={{ color: '#6b7280', fontStyle: 'italic' }}>Untitled</span>}
           </div>
         ) : (
-          <input
-            type="text"
+          <textarea
+            ref={textareaRef}
             value={text}
             placeholder="Type prompt..."
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             autoFocus
             className="nodrag nopan"
+            rows={1}
             style={{
               width: '100%',
               backgroundColor: 'transparent',
@@ -284,22 +303,29 @@ const CleanBoxNode = ({ id, data, selected }) => {
               fontWeight: '500',
               textAlign: 'center',
               caretColor: '#22c55e',
+              resize: 'none',
+              overflow: 'hidden',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              lineHeight: '1.4',
+              padding: 0,
             }}
           />
         )}
       </div>
 
-      {/* Bottom Compartment: Response Text */}
+      {/* Bottom Compartment: Response Section */}
       {(isLocked || isLoading || aiResponse) && (
         <div
           style={{
             position: 'relative',
-            width: '220px',
-            minHeight: '48px',
+            width: '280px',
+            minHeight: '56px',
             height: 'auto',
             backgroundColor: '#1f2937',
             borderRadius: '8px',
-            padding: '10px 14px',
+            // Dynamic padding: 36px top space only when collapse button is present
+            padding: isResponseLong ? '36px 16px 14px 16px' : '14px 16px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -307,8 +333,8 @@ const CleanBoxNode = ({ id, data, selected }) => {
             border: '1px solid #374151',
           }}
         >
-          {/* Collapse button for Response */}
-          {!isLoading && aiResponse && (
+          {/* Collapse button renders ONLY if text is long */}
+          {isResponseLong && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -317,19 +343,20 @@ const CleanBoxNode = ({ id, data, selected }) => {
               className="nodrag nopan"
               style={{
                 position: 'absolute',
-                top: '4px',
-                left: '4px',
-                background: 'none',
+                top: '8px',
+                left: '8px',
+                background: '#374151',
                 border: 'none',
+                borderRadius: '4px',
                 color: '#9ca3af',
-                fontSize: '10px',
+                fontSize: '11px',
                 cursor: 'pointer',
-                padding: '2px 4px',
+                padding: '2px 6px',
                 zIndex: 10,
               }}
               title={isResponseCollapsed ? 'Expand Response' : 'Collapse Response'}
             >
-              {isResponseCollapsed ? '▶' : '▼'}
+              {isResponseCollapsed ? '▶ Expand' : '▼ Collapse'}
             </button>
           )}
 
@@ -343,10 +370,10 @@ const CleanBoxNode = ({ id, data, selected }) => {
                 fontWeight: '400',
                 textAlign: 'left',
                 wordBreak: 'break-word',
-                whiteSpace: isResponseCollapsed ? 'nowrap' : 'pre-wrap',
+                whiteSpace: isResponseLong && isResponseCollapsed ? 'nowrap' : 'pre-wrap',
                 overflow: 'hidden',
-                textOverflow: isResponseCollapsed ? 'ellipsis' : 'clip',
-                maxHeight: isResponseCollapsed ? '18px' : 'none',
+                textOverflow: isResponseLong && isResponseCollapsed ? 'ellipsis' : 'clip',
+                maxHeight: isResponseLong && isResponseCollapsed ? '18px' : 'none',
                 width: '100%',
                 userSelect: 'none',
                 lineHeight: '1.4',
@@ -406,11 +433,13 @@ const CleanBoxNode = ({ id, data, selected }) => {
 const nodeTypes = { cleanBox: CleanBoxNode };
 const edgeTypes = { customElbow: CustomElbowEdge };
 
-export default function MindMapCanvas() {
+function CanvasContent() {
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const [boxCount, setBoxCount] = useState(1);
+  const [contextMenu, setContextMenu] = useState(null);
 
+  const { screenToFlowPosition } = useReactFlow();
   const GRID_SIZE = 24;
 
   const handleTextChange = useCallback((nodeId, val) => {
@@ -430,7 +459,6 @@ export default function MindMapCanvas() {
   const commitNodeText = useCallback(async (nodeId, textValue) => {
     if (!textValue.trim()) return;
 
-    // 1. Lock prompt and activate skeleton loader in bottom compartment
     setNodes((nds) =>
       nds.map((n) => {
         if (n.id === nodeId) {
@@ -448,7 +476,6 @@ export default function MindMapCanvas() {
       })
     );
 
-    // 2. Call backend
     try {
       const response = await fetch('http://localhost:8000/api/chat', {
         method: 'POST',
@@ -460,7 +487,6 @@ export default function MindMapCanvas() {
 
       const aiData = await response.json();
 
-      // 3. Turn off skeleton loader and populate response
       if (aiData.status === 'success') {
         setNodes((nds) =>
           nds.map((n) => {
@@ -498,6 +524,52 @@ export default function MindMapCanvas() {
     }
   }, [setNodes]);
 
+  // Handle right-click on background
+  const handlePaneContextMenu = useCallback(
+    (event) => {
+      event.preventDefault();
+      const flowPosition = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      setContextMenu({
+        screenX: event.clientX,
+        screenY: event.clientY,
+        flowPosition,
+      });
+    },
+    [screenToFlowPosition]
+  );
+
+  const handlePaneClick = useCallback(() => {
+    setContextMenu(null);
+    setNodes((nds) => nds.map((n) => ({ ...n, selected: false })));
+    setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
+  }, [setNodes, setEdges]);
+
+  const handleAddBoxAtPosition = useCallback(
+    (position) => {
+      const newNodeId = `box-${Date.now()}`;
+      const newNode = {
+        id: newNodeId,
+        type: 'cleanBox',
+        position,
+        data: {
+          text: '',
+          isLocked: false,
+          isLoading: false,
+          onCommit: commitNodeText,
+          onTextChange: handleTextChange,
+        },
+      };
+
+      setNodes((nds) => nds.concat(newNode));
+      setContextMenu(null);
+    },
+    [commitNodeText, handleTextChange, setNodes]
+  );
+
   const deselectAllNodes = useCallback(() => {
     setNodes((nds) => nds.map((n) => ({ ...n, selected: false })));
   }, [setNodes]);
@@ -532,11 +604,6 @@ export default function MindMapCanvas() {
     [deselectAllNodes, setEdges]
   );
 
-  const onPaneClick = useCallback(() => {
-    deselectAllNodes();
-    setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
-  }, [deselectAllNodes, setEdges]);
-
   const onSelectionStart = useCallback(() => {
     deselectAllNodes();
     setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
@@ -565,7 +632,7 @@ export default function MindMapCanvas() {
         })
       );
     },
-    [setNodes]
+    [setNodes, GRID_SIZE]
   );
 
   const handleAddBox = () => {
@@ -633,7 +700,6 @@ export default function MindMapCanvas() {
     const anchorNode = rootNodes[0];
     const anchorOriginalPos = { ...anchorNode.position };
 
-    // Step 1: Assign depth levels
     const levelMap = new Map();
     targetNodes.forEach((n) => levelMap.set(n.id, 0));
 
@@ -659,7 +725,6 @@ export default function MindMapCanvas() {
       levels[lvl].push(n);
     });
 
-    // Step 2: Compute cumulative Y positions using real measured heights
     const levelMaxHeights = levels.map((levelNodes) => {
       const maxH = Math.max(
         ...levelNodes.map((n) => n.measured?.height || 160)
@@ -668,7 +733,7 @@ export default function MindMapCanvas() {
     });
 
     const levelYPositions = [0];
-    const VERTICAL_GAP = 56; // Dynamic margin between node levels
+    const VERTICAL_GAP = 56;
     for (let lvl = 0; lvl < maxLevel; lvl++) {
       const currentY = levelYPositions[lvl];
       const nextY = currentY + levelMaxHeights[lvl] + VERTICAL_GAP;
@@ -678,7 +743,6 @@ export default function MindMapCanvas() {
     const X_GAP = 280;
     const computedPosMap = new Map();
 
-    // Step 3: Position Level 0 (Roots)
     levels[0].sort((a, b) => {
       if (a.id === anchorNode.id) return -1;
       if (b.id === anchorNode.id) return 1;
@@ -691,7 +755,6 @@ export default function MindMapCanvas() {
       currentL0X += X_GAP;
     });
 
-    // Step 4: Position downstream levels
     for (let lvl = 1; lvl <= maxLevel; lvl++) {
       const levelNodes = levels[lvl];
 
@@ -718,7 +781,6 @@ export default function MindMapCanvas() {
       });
     }
 
-    // Step 5: Align layout relative to anchor node
     const anchorComputedPos = computedPosMap.get(anchorNode.id) || { x: 0, y: 0 };
     const dx = anchorOriginalPos.x - anchorComputedPos.x;
     const dy = anchorOriginalPos.y - anchorComputedPos.y;
@@ -846,35 +908,82 @@ export default function MindMapCanvas() {
         </button>
       </div>
 
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        connectionLineComponent={ConnectionLine}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onConnectStart={onConnectStart}
-        onEdgeClick={onEdgeClick}
-        onPaneClick={onPaneClick}
-        onSelectionStart={onSelectionStart}
-        onNodeDragStop={onNodeDragStop}
-        edgesSelectable={true}
-        snapToGrid={false}
-        deleteKeyCode={['Delete', 'Backspace']}
-        selectionOnDrag={true}
-        selectionMode="partial"
-        panOnDrag={[2]}
-        panOnScroll={true}
-      >
-        <Background
-          variant={BackgroundVariant.Dots}
-          color="#374151"
-          gap={24}
-          size={2}
-        />
-      </ReactFlow>
+      <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          connectionLineComponent={ConnectionLine}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onConnectStart={onConnectStart}
+          onEdgeClick={onEdgeClick}
+          onPaneClick={handlePaneClick}
+          onPaneContextMenu={handlePaneContextMenu}
+          onSelectionStart={onSelectionStart}
+          onNodeDragStop={onNodeDragStop}
+          edgesSelectable={true}
+          snapToGrid={false}
+          deleteKeyCode={['Delete', 'Backspace']}
+          selectionOnDrag={true}
+          selectionMode="partial"
+          panOnDrag={[2]}
+          panOnScroll={true}
+        >
+          <Background color="#374151" gap={24} size={1} />
+        </ReactFlow>
+
+        {contextMenu && (
+          <div
+            style={{
+              position: 'fixed',
+              top: contextMenu.screenY,
+              left: contextMenu.screenX,
+              zIndex: 1000,
+              backgroundColor: '#1f2937',
+              border: '1px solid #374151',
+              borderRadius: '8px',
+              boxShadow: '0 4px 16px rgba(0, 0, 0, 0.5)',
+              padding: '4px 0',
+              minWidth: '130px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => handleAddBoxAtPosition(contextMenu.flowPosition)}
+              style={{
+                width: '100%',
+                padding: '8px 14px',
+                textAlign: 'left',
+                background: 'none',
+                border: 'none',
+                color: '#f3f4f6',
+                fontSize: '13px',
+                fontWeight: '500',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#374151')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            >
+              <span style={{ color: '#22c55e', fontWeight: 'bold' }}>+</span> Add box
+            </button>
+          </div>
+        )}
+      </div>
     </div>
+  );
+}
+
+// Wrap with ReactFlowProvider at the root level
+export default function MindMapCanvas() {
+  return (
+    <ReactFlowProvider>
+      <CanvasContent />
+    </ReactFlowProvider>
   );
 }
