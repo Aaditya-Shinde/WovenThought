@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import {
   ReactFlow,
   Background,
+  BackgroundVariant,
   useNodesState,
   useEdgesState,
   addEdge,
@@ -14,40 +15,40 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 
-// Origin (source) extends 14px so line tucks cleanly beneath node frame
+// Origin (source) extends 8px to reach the outer border wall of the box
 const getSourceAdjustedPoint = (x, y, position) => {
   switch (position) {
     case Position.Top:
-      return { x, y: y - 14 };
+      return { x, y: y - 8 };
     case Position.Bottom:
-      return { x, y: y + 14 };
+      return { x, y: y + 8 };
     case Position.Left:
-      return { x: x - 14, y };
+      return { x: x - 8, y };
     case Position.Right:
-      return { x: x + 14, y };
+      return { x: x + 8, y };
     default:
       return { x, y };
   }
 };
 
-// Destination (target) extends 10px so arrow tip sits flush on outer border wall
+// Destination (target) extends 8px so arrow tip sits flush on the outer box border
 const getTargetAdjustedPoint = (x, y, position) => {
   switch (position) {
     case Position.Top:
-      return { x, y: y - 10 };
+      return { x, y: y - 8 };
     case Position.Bottom:
-      return { x, y: y + 10 };
+      return { x, y: y + 8 };
     case Position.Left:
-      return { x: x - 10, y };
+      return { x: x - 8, y };
     case Position.Right:
-      return { x: x + 10, y };
+      return { x: x + 8, y };
     default:
       return { x, y };
   }
 };
 
 // 1. Custom Dotted 90-Degree Elbow Preview Line
-const ConnectionLine = ({
+export const ConnectionLine = ({
   fromX,
   fromY,
   toX,
@@ -84,7 +85,7 @@ const ConnectionLine = ({
 };
 
 // 2. Custom Edge Component
-const CustomElbowEdge = ({
+export const CustomElbowEdge = ({
   id,
   sourceX,
   sourceY,
@@ -157,7 +158,6 @@ const SkeletonLoader = () => (
 );
 
 // 4. Custom CleanBox Node Component
-
 const CleanBoxNode = ({ id, data, selected }) => {
   const targetConnections = useNodeConnections({ handleType: 'target' });
   const sourceConnections = useNodeConnections({ handleType: 'source' });
@@ -175,7 +175,6 @@ const CleanBoxNode = ({ id, data, selected }) => {
 
   const textareaRef = React.useRef(null);
 
-  // Determine if text exceeds ~2 lines (~65 characters or explicit line break)
   const isPromptLong = isLocked && text && (text.length > 65 || text.includes('\n'));
   const isResponseLong = !isLoading && aiResponse && (aiResponse.length > 65 || aiResponse.includes('\n'));
 
@@ -227,7 +226,6 @@ const CleanBoxNode = ({ id, data, selected }) => {
           minHeight: '56px',
           backgroundColor: '#1f2937',
           borderRadius: '8px',
-          // Dynamic padding: 36px top space only when collapse button is present
           padding: isPromptLong ? '36px 16px 14px 16px' : '14px 16px',
           display: 'flex',
           alignItems: 'center',
@@ -237,7 +235,6 @@ const CleanBoxNode = ({ id, data, selected }) => {
           cursor: isLocked ? 'default' : 'text',
         }}
       >
-        {/* Collapse button renders ONLY if text is long */}
         {isPromptLong && (
           <button
             onClick={(e) => {
@@ -324,7 +321,6 @@ const CleanBoxNode = ({ id, data, selected }) => {
             height: 'auto',
             backgroundColor: '#1f2937',
             borderRadius: '8px',
-            // Dynamic padding: 36px top space only when collapse button is present
             padding: isResponseLong ? '36px 16px 14px 16px' : '14px 16px',
             display: 'flex',
             alignItems: 'center',
@@ -333,7 +329,6 @@ const CleanBoxNode = ({ id, data, selected }) => {
             border: '1px solid #374151',
           }}
         >
-          {/* Collapse button renders ONLY if text is long */}
           {isResponseLong && (
             <button
               onClick={(e) => {
@@ -430,6 +425,37 @@ const CleanBoxNode = ({ id, data, selected }) => {
   );
 };
 
+// Helper: Traverses ancestor edges upwards
+const getAncestorContext = (targetNodeId, nodes, edges) => {
+  const parentMap = new Map(edges.map((e) => [e.target, e.source]));
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+
+  const ancestorChain = [];
+  let currentId = parentMap.get(targetNodeId);
+
+  while (currentId) {
+    const parentNode = nodeMap.get(currentId);
+    if (parentNode) {
+      ancestorChain.push(parentNode);
+    }
+    currentId = parentMap.get(currentId);
+  }
+
+  ancestorChain.reverse();
+
+  const history = [];
+  ancestorChain.forEach((node) => {
+    if (node.data?.text) {
+      history.push({ role: 'user', content: node.data.text });
+    }
+    if (node.data?.aiResponse) {
+      history.push({ role: 'assistant', content: node.data.aiResponse });
+    }
+  });
+
+  return history;
+};
+
 const nodeTypes = { cleanBox: CleanBoxNode };
 const edgeTypes = { customElbow: CustomElbowEdge };
 
@@ -439,7 +465,7 @@ function CanvasContent() {
   const [boxCount, setBoxCount] = useState(1);
   const [contextMenu, setContextMenu] = useState(null);
 
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, getNodes, getEdges } = useReactFlow();
   const GRID_SIZE = 24;
 
   const handleTextChange = useCallback((nodeId, val) => {
@@ -456,38 +482,65 @@ function CanvasContent() {
     );
   }, [setNodes]);
 
-  const commitNodeText = useCallback(async (nodeId, textValue) => {
-    if (!textValue.trim()) return;
+  const commitNodeText = useCallback(
+    async (nodeId, textValue) => {
+      if (!textValue.trim()) return;
 
-    setNodes((nds) =>
-      nds.map((n) => {
-        if (n.id === nodeId) {
-          return {
-            ...n,
-            data: {
-              ...n.data,
-              text: textValue,
-              isLocked: true,
-              isLoading: true,
-            },
-          };
+      const currentNodes = getNodes();
+      const currentEdges = getEdges();
+
+      const contextHistory = getAncestorContext(nodeId, currentNodes, currentEdges);
+
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (n.id === nodeId) {
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                text: textValue,
+                isLocked: true,
+                isLoading: true,
+              },
+            };
+          }
+          return n;
+        })
+      );
+
+      try {
+        const response = await fetch('http://localhost:8000/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: textValue,
+            history: contextHistory,
+          }),
+        });
+
+        if (!response.ok) throw new Error(`Backend error: ${response.status}`);
+
+        const aiData = await response.json();
+
+        if (aiData.status === 'success') {
+          setNodes((nds) =>
+            nds.map((n) => {
+              if (n.id === nodeId) {
+                return {
+                  ...n,
+                  data: {
+                    ...n.data,
+                    isLoading: false,
+                    aiResponse: aiData.response,
+                  },
+                };
+              }
+              return n;
+            })
+          );
         }
-        return n;
-      })
-    );
-
-    try {
-      const response = await fetch('http://localhost:8000/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: textValue }),
-      });
-
-      if (!response.ok) throw new Error(`Backend error: ${response.status}`);
-
-      const aiData = await response.json();
-
-      if (aiData.status === 'success') {
+      } catch (error) {
+        console.error('Failed to fetch from AI backend:', error);
         setNodes((nds) =>
           nds.map((n) => {
             if (n.id === nodeId) {
@@ -496,7 +549,7 @@ function CanvasContent() {
                 data: {
                   ...n.data,
                   isLoading: false,
-                  aiResponse: aiData.response,
+                  aiResponse: 'Error connecting to AI backend.',
                 },
               };
             }
@@ -504,27 +557,10 @@ function CanvasContent() {
           })
         );
       }
-    } catch (error) {
-      console.error('Failed to fetch from AI backend:', error);
-      setNodes((nds) =>
-        nds.map((n) => {
-          if (n.id === nodeId) {
-            return {
-              ...n,
-              data: {
-                ...n.data,
-                isLoading: false,
-                aiResponse: 'Error connecting to AI backend.',
-              },
-            };
-          }
-          return n;
-        })
-      );
-    }
-  }, [setNodes]);
+    },
+    [getNodes, getEdges, setNodes]
+  );
 
-  // Handle right-click on background
   const handlePaneContextMenu = useCallback(
     (event) => {
       event.preventDefault();
@@ -740,7 +776,7 @@ function CanvasContent() {
       levelYPositions.push(nextY);
     }
 
-    const X_GAP = 280;
+    const X_GAP = 360; 
     const computedPosMap = new Map();
 
     levels[0].sort((a, b) => {
@@ -932,7 +968,7 @@ function CanvasContent() {
           panOnDrag={[2]}
           panOnScroll={true}
         >
-          <Background color="#374151" gap={24} size={1} />
+          <Background variant={BackgroundVariant.Dots} color="#374151" gap={24} size={1.5} />
         </ReactFlow>
 
         {contextMenu && (
@@ -979,7 +1015,6 @@ function CanvasContent() {
   );
 }
 
-// Wrap with ReactFlowProvider at the root level
 export default function MindMapCanvas() {
   return (
     <ReactFlowProvider>
