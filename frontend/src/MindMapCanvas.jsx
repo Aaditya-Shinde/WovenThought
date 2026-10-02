@@ -425,35 +425,78 @@ const CleanBoxNode = ({ id, data, selected }) => {
   );
 };
 
-// Helper: Traverses ancestor edges upwards
-const getAncestorContext = (targetNodeId, nodes, edges) => {
-  const parentMap = new Map(edges.map((e) => [e.target, e.source]));
+/**
+ * Traverses a multi-parent graph (DAG) upwards to collect all ancestor nodes,
+ * deduplicates shared parent nodes, and orders them topologically (roots first).
+ */
+export const getAncestorContext = (targetNodeId, nodes, edges) => {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
-  const ancestorChain = [];
-  let currentId = parentMap.get(targetNodeId);
-
-  while (currentId) {
-    const parentNode = nodeMap.get(currentId);
-    if (parentNode) {
-      ancestorChain.push(parentNode);
+  // 1. Build an incoming adjacency map: targetNodeId -> [parentSourceIds]
+  const parentMap = new Map();
+  edges.forEach((edge) => {
+    if (!parentMap.has(edge.target)) {
+      parentMap.set(edge.target, []);
     }
-    currentId = parentMap.get(currentId);
+    parentMap.get(edge.target).push(edge.source);
+  });
+
+  // 2. BFS: Collect all unique ancestor IDs (automatically deduplicates shared roots)
+  const ancestorIds = new Set();
+  const queue = [...(parentMap.get(targetNodeId) || [])];
+
+  while (queue.length > 0) {
+    const currentId = queue.shift();
+    if (!ancestorIds.has(currentId)) {
+      ancestorIds.add(currentId);
+      const parents = parentMap.get(currentId) || [];
+      queue.push(...parents);
+    }
   }
 
-  ancestorChain.reverse();
+  if (ancestorIds.size === 0) return [];
 
-  const history = [];
-  ancestorChain.forEach((node) => {
-    if (node.data?.text) {
-      history.push({ role: 'user', content: node.data.text });
-    }
-    if (node.data?.aiResponse) {
-      history.push({ role: 'assistant', content: node.data.aiResponse });
+  // 3. Topological Sort (Kahn's Algorithm): Ensure parents precede children
+  const inDegree = new Map();
+  ancestorIds.forEach((id) => inDegree.set(id, 0));
+
+  edges.forEach((edge) => {
+    if (ancestorIds.has(edge.source) && ancestorIds.has(edge.target)) {
+      inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
     }
   });
 
-  return history;
+  // Roots of the ancestor subgraph have in-degree of 0
+  const topoQueue = [];
+  inDegree.forEach((degree, id) => {
+    if (degree === 0) topoQueue.push(id);
+  });
+
+  const sortedAncestors = [];
+  while (topoQueue.length > 0) {
+    const id = topoQueue.shift();
+    const node = nodeMap.get(id);
+    if (node) sortedAncestors.push(node);
+
+    // Decrement in-degree for children in the ancestor set
+    edges.forEach((edge) => {
+      if (edge.source === id && ancestorIds.has(edge.target)) {
+        const updatedDegree = inDegree.get(edge.target) - 1;
+        inDegree.set(edge.target, updatedDegree);
+        if (updatedDegree === 0) topoQueue.push(edge.target);
+      }
+    });
+  }
+
+  // 4. Format into a structured context payload for the backend/LLM
+  return sortedAncestors
+    .filter((node) => node.data?.isLocked)
+    .map((node) => ({
+      nodeId: node.id,
+      prompt: node.data?.text || '',
+      response: node.data?.aiResponse || '',
+      parents: parentMap.get(node.id) || [],
+    }));
 };
 
 const nodeTypes = { cleanBox: CleanBoxNode };
@@ -967,8 +1010,14 @@ function CanvasContent() {
           selectionMode="partial"
           panOnDrag={[2]}
           panOnScroll={true}
+          style={{ backgroundColor: '#111827' }} // Attach dark background directly to canvas
         >
-          <Background variant={BackgroundVariant.Dots} color="#374151" gap={24} size={1.5} />
+          <Background
+            variant={BackgroundVariant.Dots}
+            color="#6b7280" // Brighter gray for visible contrast
+            gap={24}
+            size={2}        // Slightly larger dot radius
+          />
         </ReactFlow>
 
         {contextMenu && (
