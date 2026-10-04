@@ -20,7 +20,7 @@ load_dotenv()
 # Initialize Pydantic AI Agent with Gemini 3.5 Flash Lite
 agent = Agent(
     'google:gemini-3.5-flash-lite',
-    system_prompt="You are a helpful assistant. Synthesize and answer based on any provided context nodes or chat history concisely."
+    system_prompt="You always try to respond with minimal text. Aim to keep it under a sentence"
 )
 
 app = FastAPI()

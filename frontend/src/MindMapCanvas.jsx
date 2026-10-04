@@ -6,12 +6,13 @@ import {
   useNodesState,
   useEdgesState,
   addEdge,
-  Handle,
-  Position,
   getSmoothStepPath,
   useNodeConnections,
   useReactFlow,
   ReactFlowProvider,
+  Handle,
+  Position, 
+  NodeResizer 
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 
@@ -214,15 +215,27 @@ const CleanBoxNode = ({ id, data, selected }) => {
         display: 'flex',
         flexDirection: 'column',
         gap: '16px',
-        transition: 'all 0.2s ease-in-out',
+        width: '100%',
+        height: 'auto', // Changed from '100%' to 'auto' to fit text content tightly
+        minWidth: '280px',
+        transition: 'border 0.2s ease-in-out',
       }}
     >
+      {/* Dynamic Resize Bounding Box & Handles */}
+      <NodeResizer
+        color="#3b82f6"
+        isVisible={selected}
+        direction="horizontal"
+        minWidth={280}
+        handleStyle={{ width: 8, height: 8, borderRadius: 2 }}
+      />
+
       {/* Top Compartment: Prompt Section */}
       <div
         onClick={handlePromptContainerClick}
         style={{
           position: 'relative',
-          width: '280px',
+          width: '100%',
           minHeight: '56px',
           backgroundColor: '#1f2937',
           borderRadius: '8px',
@@ -316,7 +329,7 @@ const CleanBoxNode = ({ id, data, selected }) => {
         <div
           style={{
             position: 'relative',
-            width: '280px',
+            width: '100%',
             minHeight: '56px',
             height: 'auto',
             backgroundColor: '#1f2937',
