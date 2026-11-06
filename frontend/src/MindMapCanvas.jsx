@@ -7,14 +7,13 @@ import {
   useEdgesState,
   addEdge,
   getSmoothStepPath,
-  useNodeConnections,
   useReactFlow,
   ReactFlowProvider,
-  Handle,
   Position, 
-  NodeResizer 
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { ChatNode } from './components/nodes/ChatNode';
+import { ContextNode } from './components/nodes/ContextNode';
 
 // Origin (source) extends 8px to reach the outer border wall of the box
 const getSourceAdjustedPoint = (x, y, position) => {
@@ -138,306 +137,6 @@ export const CustomElbowEdge = ({
   );
 };
 
-// 3. Skeleton Loader Component
-const SkeletonLoader = () => (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', padding: '4px 0' }}>
-    <style>{`
-      @keyframes skeleton-pulse {
-        0%, 100% { opacity: 0.25; }
-        50% { opacity: 0.75; }
-      }
-      .skeleton-bar {
-        background-color: #4b5563;
-        border-radius: 4px;
-        animation: skeleton-pulse 1.4s ease-in-out infinite;
-      }
-    `}</style>
-    <div className="skeleton-bar" style={{ height: '10px', width: '85%' }} />
-    <div className="skeleton-bar" style={{ height: '10px', width: '100%' }} />
-    <div className="skeleton-bar" style={{ height: '10px', width: '60%' }} />
-  </div>
-);
-
-// 4. Custom CleanBox Node Component
-const CleanBoxNode = ({ id, data, selected }) => {
-  const targetConnections = useNodeConnections({ handleType: 'target' });
-  const sourceConnections = useNodeConnections({ handleType: 'source' });
-
-  const isTargetConnected = targetConnections.length > 0;
-  const isSourceConnected = sourceConnections.length > 0;
-
-  const [text, setText] = useState(data?.text || '');
-  const isLocked = data?.isLocked ?? false;
-  const isLoading = data?.isLoading ?? false;
-  const aiResponse = data?.aiResponse || '';
-
-  const [isPromptCollapsed, setIsPromptCollapsed] = useState(false);
-  const [isResponseCollapsed, setIsResponseCollapsed] = useState(false);
-
-  const textareaRef = React.useRef(null);
-
-  const isPromptLong = isLocked && text && (text.length > 65 || text.includes('\n'));
-  const isResponseLong = !isLoading && aiResponse && (aiResponse.length > 65 || aiResponse.includes('\n'));
-
-  const handleInputChange = (e) => {
-    const val = e.target.value;
-    setText(val);
-    if (data?.onTextChange) data.onTextChange(id, val);
-
-    e.target.style.height = 'auto';
-    e.target.style.height = `${e.target.scrollHeight}px`;
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      if (data?.onCommit) data.onCommit(id, text);
-    }
-  };
-
-  const handlePromptContainerClick = () => {
-    if (!isLocked && textareaRef.current) {
-      textareaRef.current.focus();
-    }
-  };
-
-  return (
-    <div
-      style={{
-        backgroundColor: '#374151',
-        borderRadius: '16px',
-        padding: '16px',
-        position: 'relative',
-        boxSizing: 'border-box',
-        cursor: 'pointer',
-        border: selected ? '2px solid #9ca3af' : '2px solid transparent',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '16px',
-        width: '100%',
-        height: 'auto', // Changed from '100%' to 'auto' to fit text content tightly
-        minWidth: '280px',
-        transition: 'border 0.2s ease-in-out',
-      }}
-    >
-      {/* Dynamic Resize Bounding Box & Handles */}
-      <NodeResizer
-        color="#3b82f6"
-        isVisible={selected}
-        direction="horizontal"
-        minWidth={280}
-        handleStyle={{ width: 8, height: 8, borderRadius: 2 }}
-      />
-
-      {/* Top Compartment: Prompt Section */}
-      <div
-        onClick={handlePromptContainerClick}
-        style={{
-          position: 'relative',
-          width: '100%',
-          minHeight: '56px',
-          backgroundColor: '#1f2937',
-          borderRadius: '8px',
-          padding: isPromptLong ? '36px 16px 14px 16px' : '14px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          boxSizing: 'border-box',
-          border: '1px solid #374151',
-          cursor: isLocked ? 'default' : 'text',
-        }}
-      >
-        {isPromptLong && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsPromptCollapsed((prev) => !prev);
-            }}
-            className="nodrag nopan"
-            style={{
-              position: 'absolute',
-              top: '8px',
-              left: '8px',
-              background: '#374151',
-              border: 'none',
-              borderRadius: '4px',
-              color: '#9ca3af',
-              fontSize: '11px',
-              cursor: 'pointer',
-              padding: '2px 6px',
-              zIndex: 10,
-            }}
-            title={isPromptCollapsed ? 'Expand Prompt' : 'Collapse Prompt'}
-          >
-            {isPromptCollapsed ? '▶ Expand' : '▼ Collapse'}
-          </button>
-        )}
-
-        {isLocked ? (
-          <div
-            style={{
-              color: '#f3f4f6',
-              fontSize: '13px',
-              fontWeight: '500',
-              textAlign: 'center',
-              wordBreak: 'break-word',
-              whiteSpace: isPromptLong && isPromptCollapsed ? 'nowrap' : 'pre-wrap',
-              width: '100%',
-              userSelect: 'none',
-              lineHeight: '1.4',
-              overflow: 'hidden',
-              textOverflow: isPromptLong && isPromptCollapsed ? 'ellipsis' : 'clip',
-              maxHeight: isPromptLong && isPromptCollapsed ? '20px' : 'none',
-            }}
-          >
-            {text || <span style={{ color: '#6b7280', fontStyle: 'italic' }}>Untitled</span>}
-          </div>
-        ) : (
-          <textarea
-            ref={textareaRef}
-            value={text}
-            placeholder="Type prompt..."
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            autoFocus
-            className="nodrag nopan"
-            rows={1}
-            style={{
-              width: '100%',
-              backgroundColor: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: '#22c55e',
-              fontSize: '13px',
-              fontWeight: '500',
-              textAlign: 'center',
-              caretColor: '#22c55e',
-              resize: 'none',
-              overflow: 'hidden',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-              lineHeight: '1.4',
-              padding: 0,
-            }}
-          />
-        )}
-      </div>
-
-      {/* Bottom Compartment: Response Section */}
-      {(isLocked || isLoading || aiResponse) && (
-        <div
-          style={{
-            position: 'relative',
-            width: '100%',
-            minHeight: '56px',
-            height: 'auto',
-            backgroundColor: '#1f2937',
-            borderRadius: '8px',
-            padding: isResponseLong ? '36px 16px 14px 16px' : '14px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxSizing: 'border-box',
-            border: '1px solid #374151',
-          }}
-        >
-          {isResponseLong && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsResponseCollapsed((prev) => !prev);
-              }}
-              className="nodrag nopan"
-              style={{
-                position: 'absolute',
-                top: '8px',
-                left: '8px',
-                background: '#374151',
-                border: 'none',
-                borderRadius: '4px',
-                color: '#9ca3af',
-                fontSize: '11px',
-                cursor: 'pointer',
-                padding: '2px 6px',
-                zIndex: 10,
-              }}
-              title={isResponseCollapsed ? 'Expand Response' : 'Collapse Response'}
-            >
-              {isResponseCollapsed ? '▶ Expand' : '▼ Collapse'}
-            </button>
-          )}
-
-          {isLoading ? (
-            <SkeletonLoader />
-          ) : (
-            <div
-              style={{
-                color: '#60a5fa',
-                fontSize: '12px',
-                fontWeight: '400',
-                textAlign: 'left',
-                wordBreak: 'break-word',
-                whiteSpace: isResponseLong && isResponseCollapsed ? 'nowrap' : 'pre-wrap',
-                overflow: 'hidden',
-                textOverflow: isResponseLong && isResponseCollapsed ? 'ellipsis' : 'clip',
-                maxHeight: isResponseLong && isResponseCollapsed ? '18px' : 'none',
-                width: '100%',
-                userSelect: 'none',
-                lineHeight: '1.4',
-              }}
-            >
-              {aiResponse}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Target Handle */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        isConnectable={!isLocked}
-        style={{
-          top: '8px',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          width: '14px',
-          height: '14px',
-          borderRadius: '50%',
-          border: isLocked ? '2px solid #6b7280' : '2px solid #22c55e',
-          backgroundColor: isLocked ? '#6b7280' : isTargetConnected ? '#22c55e' : '#374151',
-          boxSizing: 'border-box',
-          cursor: isLocked ? 'not-allowed' : 'crosshair',
-          minWidth: 0,
-          minHeight: 0,
-        }}
-      />
-
-      {/* Source Handle */}
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        isConnectable={isLocked && !isLoading}
-        style={{
-          bottom: '8px',
-          left: '50%',
-          transform: 'translate(-50%, 50%)',
-          width: '14px',
-          height: '14px',
-          borderRadius: '50%',
-          border: !isLocked || isLoading ? '2px solid #6b7280' : '2px solid #22c55e',
-          backgroundColor: !isLocked || isLoading ? '#6b7280' : isSourceConnected ? '#22c55e' : '#374151',
-          boxSizing: 'border-box',
-          cursor: !isLocked || isLoading ? 'not-allowed' : 'crosshair',
-          minWidth: 0,
-          minHeight: 0,
-        }}
-      />
-    </div>
-  );
-};
-
 /**
  * Traverses a multi-parent graph (DAG) upwards to collect all ancestor nodes,
  * deduplicates shared parent nodes, and orders them topologically (roots first).
@@ -454,7 +153,7 @@ export const getAncestorContext = (targetNodeId, nodes, edges) => {
     parentMap.get(edge.target).push(edge.source);
   });
 
-  // 2. BFS: Collect all unique ancestor IDs (automatically deduplicates shared roots)
+  // 2. BFS: Collect all unique ancestor IDs
   const ancestorIds = new Set();
   const queue = [...(parentMap.get(targetNodeId) || [])];
 
@@ -469,7 +168,7 @@ export const getAncestorContext = (targetNodeId, nodes, edges) => {
 
   if (ancestorIds.size === 0) return [];
 
-  // 3. Topological Sort (Kahn's Algorithm): Ensure parents precede children
+  // 3. Topological Sort (Kahn's Algorithm)
   const inDegree = new Map();
   ancestorIds.forEach((id) => inDegree.set(id, 0));
 
@@ -479,7 +178,6 @@ export const getAncestorContext = (targetNodeId, nodes, edges) => {
     }
   });
 
-  // Roots of the ancestor subgraph have in-degree of 0
   const topoQueue = [];
   inDegree.forEach((degree, id) => {
     if (degree === 0) topoQueue.push(id);
@@ -491,7 +189,6 @@ export const getAncestorContext = (targetNodeId, nodes, edges) => {
     const node = nodeMap.get(id);
     if (node) sortedAncestors.push(node);
 
-    // Decrement in-degree for children in the ancestor set
     edges.forEach((edge) => {
       if (edge.source === id && ancestorIds.has(edge.target)) {
         const updatedDegree = inDegree.get(edge.target) - 1;
@@ -501,18 +198,26 @@ export const getAncestorContext = (targetNodeId, nodes, edges) => {
     });
   }
 
-  // 4. Format into a structured context payload for the backend/LLM
+  // 4. Format into structured payload supporting chat nodes & context nodes
   return sortedAncestors
-    .filter((node) => node.data?.isLocked)
-    .map((node) => ({
-      nodeId: node.id,
-      prompt: node.data?.text || '',
-      response: node.data?.aiResponse || '',
-      parents: parentMap.get(node.id) || [],
-    }));
+    .filter((node) => node.type === 'contextNode' || node.data?.isLocked)
+    .map((node) => {
+      const isContextOnly = node.type === 'contextNode';
+      return {
+        nodeId: node.id,
+        prompt: isContextOnly 
+          ? `[Context Information]: ${node.data?.text || ''}` 
+          : node.data?.text || '',
+        response: isContextOnly ? '' : node.data?.aiResponse || '',
+        parents: parentMap.get(node.id) || [],
+      };
+    });
 };
 
-const nodeTypes = { cleanBox: CleanBoxNode };
+const nodeTypes = {
+  chatNode: ChatNode,
+  contextNode: ContextNode,
+};
 const edgeTypes = { customElbow: CustomElbowEdge };
 
 function CanvasContent() {
@@ -544,8 +249,8 @@ function CanvasContent() {
 
       const currentNodes = getNodes();
       const currentEdges = getEdges();
-
       const contextHistory = getAncestorContext(nodeId, currentNodes, currentEdges);
+      const ancestorIds = new Set(contextHistory.map((item) => item.nodeId));
 
       setNodes((nds) =>
         nds.map((n) => {
@@ -557,6 +262,16 @@ function CanvasContent() {
                 text: textValue,
                 isLocked: true,
                 isLoading: true,
+              },
+            };
+          }
+          // Automatically lock any ancestor context nodes when prompt is submitted
+          if (n.type === 'contextNode' && ancestorIds.has(n.id)) {
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                isLocked: true,
               },
             };
           }
@@ -640,12 +355,13 @@ function CanvasContent() {
     setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
   }, [setNodes, setEdges]);
 
+  // Create Chat Node at Right-Click Position
   const handleAddBoxAtPosition = useCallback(
     (position) => {
-      const newNodeId = `box-${Date.now()}`;
+      const newNodeId = `chat-${Date.now()}`;
       const newNode = {
         id: newNodeId,
-        type: 'cleanBox',
+        type: 'chatNode', // Fixed from 'cleanBox'
         position,
         data: {
           text: '',
@@ -662,6 +378,26 @@ function CanvasContent() {
     [commitNodeText, handleTextChange, setNodes]
   );
 
+  // Create Context Node at Right-Click Position
+  const handleAddContextNodeAtPosition = useCallback(
+    (position) => {
+      const newNodeId = `context-${Date.now()}`;
+      const newNode = {
+        id: newNodeId,
+        type: 'contextNode',
+        position,
+        data: {
+          text: '',
+          onTextChange: handleTextChange,
+        },
+      };
+
+      setNodes((nds) => nds.concat(newNode));
+      setContextMenu(null);
+    },
+    [handleTextChange, setNodes]
+  );
+
   const deselectAllNodes = useCallback(() => {
     setNodes((nds) => nds.map((n) => ({ ...n, selected: false })));
   }, [setNodes]);
@@ -674,8 +410,21 @@ function CanvasContent() {
         style: { strokeWidth: 2 },
       };
       setEdges((eds) => addEdge(newEdge, eds));
+
+      // If a context node connects to an already locked target node, lock the context node
+      setNodes((nds) => {
+        const targetNode = nds.find((n) => n.id === params.target);
+        if (targetNode?.data?.isLocked) {
+          return nds.map((n) =>
+            n.id === params.source && n.type === 'contextNode'
+              ? { ...n, data: { ...n.data, isLocked: true } }
+              : n
+          );
+        }
+        return nds;
+      });
     },
-    [setEdges]
+    [setEdges, setNodes]
   );
 
   const onConnectStart = useCallback(() => {
@@ -727,13 +476,14 @@ function CanvasContent() {
     [setNodes, GRID_SIZE]
   );
 
+  // Top Toolbar "Add Box" button
   const handleAddBox = () => {
     const xPos = Math.round((100 + boxCount * 24) / GRID_SIZE) * GRID_SIZE;
     const yPos = Math.round((100 + boxCount * 24) / GRID_SIZE) * GRID_SIZE;
 
     const newBox = {
-      id: `box-${boxCount}`,
-      type: 'cleanBox',
+      id: `chat-${boxCount}`,
+      type: 'chatNode', // Fixed from 'cleanBox'
       position: { x: xPos, y: yPos },
       data: {
         text: '',
@@ -941,6 +691,7 @@ function CanvasContent() {
         </defs>
       </svg>
 
+      {/* Top Left Action Toolbar */}
       <div
         style={{
           position: 'absolute',
@@ -951,21 +702,6 @@ function CanvasContent() {
           gap: '12px',
         }}
       >
-        <button
-          onClick={handleAddBox}
-          style={{
-            backgroundColor: '#22c55e',
-            color: '#ffffff',
-            padding: '10px 18px',
-            border: 'none',
-            borderRadius: '6px',
-            fontWeight: '600',
-            cursor: 'pointer',
-            fontSize: '14px',
-          }}
-        >
-          + Add Box
-        </button>
 
         <button
           onClick={handlePrune}
@@ -1016,23 +752,23 @@ function CanvasContent() {
           onPaneContextMenu={handlePaneContextMenu}
           onSelectionStart={onSelectionStart}
           onNodeDragStop={onNodeDragStop}
-          edgesSelectable={true}
           snapToGrid={false}
           deleteKeyCode={['Delete', 'Backspace']}
           selectionOnDrag={true}
           selectionMode="partial"
           panOnDrag={[2]}
           panOnScroll={true}
-          style={{ backgroundColor: '#111827' }} // Attach dark background directly to canvas
+          style={{ backgroundColor: '#111827' }}
         >
           <Background
             variant={BackgroundVariant.Dots}
-            color="#6b7280" // Brighter gray for visible contrast
+            color="#6b7280"
             gap={24}
-            size={2}        // Slightly larger dot radius
+            size={2}
           />
         </ReactFlow>
 
+        {/* Right-Click Context Menu */}
         {contextMenu && (
           <div
             style={{
@@ -1045,7 +781,7 @@ function CanvasContent() {
               borderRadius: '8px',
               boxShadow: '0 4px 16px rgba(0, 0, 0, 0.5)',
               padding: '4px 0',
-              minWidth: '130px',
+              minWidth: '150px',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1068,7 +804,29 @@ function CanvasContent() {
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#374151')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
             >
-              <span style={{ color: '#22c55e', fontWeight: 'bold' }}>+</span> Add box
+              <span style={{ color: '#22c55e', fontWeight: 'bold' }}>+</span> Add chat node
+            </button>
+
+            <button
+              onClick={() => handleAddContextNodeAtPosition(contextMenu.flowPosition)}
+              style={{
+                width: '100%',
+                padding: '8px 14px',
+                textAlign: 'left',
+                background: 'none',
+                border: 'none',
+                color: '#ffffffff',
+                fontSize: '13px',
+                fontWeight: '500',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#374151')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            >
+              <span style={{ color: '#a855f7', fontWeight: 'bold' }}>+</span> Add context node
             </button>
           </div>
         )}
